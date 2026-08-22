@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Solstice Check-In Kiosk</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: #12151a;
+    color: #e8e8e8;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100vh;
+    margin: 0;
+  }
+  .kiosk {
+    width: 420px;
+    text-align: center;
+  }
+  h1 {
+    font-size: 20px;
+    font-weight: 500;
+    color: #9aa0a8;
+    margin-bottom: 32px;
+  }
+  input {
+    width: 100%;
+    padding: 14px;
+    font-size: 16px;
+    border-radius: 8px;
+    border: 1px solid #333;
+    background: #1c1f26;
+    color: #e8e8e8;
+    margin-bottom: 12px;
+  }
+  button {
+    width: 100%;
+    padding: 14px;
+    font-size: 16px;
+    border-radius: 8px;
+    border: none;
+    background: #3b7dd8;
+    color: white;
+    cursor: pointer;
+  }
+  button:hover { background: #2f68b8; }
+  .status-card {
+    margin-top: 28px;
+    padding: 28px;
+    border-radius: 12px;
+    background: #1c1f26;
+    min-height: 90px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .status-label {
+    font-size: 22px;
+    font-weight: 500;
+  }
+  .status-sub {
+    font-size: 13px;
+    color: #888;
+  }
+  .PENDING .status-label { color: #e0a83c; }
+  .CHECKED_IN .status-label { color: #4fbf6b; }
+  .ALREADY_CHECKED_IN .status-label { color: #4fbf6b; }
+  .ALREADY_PENDING .status-label { color: #e0a83c; }
+  .FAILED .status-label { color: #e05555; }
+  .spinner {
+    width: 16px; height: 16px;
+    border: 2px solid #444;
+    border-top-color: #e0a83c;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+    display: inline-block;
+    margin-right: 8px;
+    vertical-align: middle;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+  <div class="kiosk">
+    <h1>Solstice event check-in</h1>
+    <input id="attendeeId" placeholder="Scan or enter attendee ID" autofocus>
+    <button onclick="scan()">Scan badge</button>
+    <div id="statusCard" class="status-card">
+      <div class="status-sub">Awaiting scan</div>
+    </div>
+  </div>
+
+<script>
+let pollTimer = null;
+
+async function scan() {
+  const id = document.getElementById('attendeeId').value.trim();
+  if (!id) return;
+  clearInterval(pollTimer);
+
+  const resp = await fetch(`/scan/${encodeURIComponent(id)}`, { method: 'POST' });
+  const data = await resp.json();
+  render(data.status, data.outcome);
+
+  if (data.status === 'PENDING') {
+    pollTimer = setInterval(() => poll(id), 1000);
+  }
+}
+
+async function poll(id) {
+  const resp = await fetch(`/status/${encodeURIComponent(id)}`);
+  const data = await resp.json();
+  render(data.status);
+  if (data.status !== 'PENDING') {
+    clearInterval(pollTimer);
+  }
+}
+
+function render(status, outcome) {
+  const card = document.getElementById('statusCard');
+  card.className = 'status-card ' + status;
+
+  const messages = {
+    PENDING: { label: '<span class="spinner"></span>Printing badge…', sub: 'Waiting for printer confirmation' },
+    CHECKED_IN: { label: 'Checked in', sub: 'Badge printed successfully' },
+    ALREADY_CHECKED_IN: { label: 'Already checked in', sub: 'No duplicate badge printed' },
+    ALREADY_PENDING: { label: '<span class="spinner"></span>Already printing…', sub: 'A print job is already in flight for this attendee' },
+    FAILED: { label: 'Print failed', sub: 'Please rescan to retry' },
+    NOT_CHECKED_IN: { label: 'Not checked in', sub: '' },
+  };
+  const key = (outcome && messages[outcome]) ? outcome : status;
+  const m = messages[key] || { label: status, sub: '' };
+  card.innerHTML = `<div class="status-label">${m.label}</div><div class="status-sub">${m.sub}</div>`;
+}
+</script>
+</body>
+</html>
